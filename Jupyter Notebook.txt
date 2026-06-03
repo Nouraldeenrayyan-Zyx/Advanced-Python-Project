@@ -1,0 +1,166 @@
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+from statsmodels.tsa.seasonal import seasonal_decompose
+
+df = pd.read_csv('carbon emission dataset with Industry.csv')
+
+df.head()
+
+df.info()
+
+df.describe()
+
+for col in df.columns:
+    if df[col].isnull().sum() > 0:
+        if df[col].dtype in ['int64', 'float64']:
+            df[col] = df[col].fillna(df[col].median())
+        else:
+            df[col] = df[col].fillna(df[col].mode()[0])
+
+if 'Date' in df.columns:
+    df['Date'] = pd.to_csv(df['Date']) 
+elif 'time' in df.columns:
+    df['time'] = pd.to_datetime(df['time'])
+
+target_cols = [
+    'Total_Energy_Consumption_kWh', 
+    'Renewable_Energy_Consumption_kWh', 
+    'NonRenewable_Energy_Consumption_kWh', 
+    'Production_Output_Units', 
+    'Supply_Chain_Transport_km'
+]
+
+stats_summary = pd.DataFrame({
+    'Mean': df[target_cols].mean(),
+    'Median': df[target_cols].median(),
+    'Max': df[target_cols].max(),
+    'Min': df[target_cols].min()
+})
+print(stats_summary)
+
+plt.figure(figsize=(15, 10))
+for i, col_name in enumerate(target_cols, 1):
+    plt.subplot(3, 2, i)
+    sns.histplot(df[col_name], kde=True, bins=30, color='darkblue')
+    plt.title(f'Distribution of {col_name}')
+plt.tight_layout()
+plt.savefig('distributions.png')
+plt.show()
+
+plt.figure(figsize=(15, 10))
+for i, col_name in enumerate(target_cols, 1):
+    plt.subplot(3, 2, i)
+    df[col_name].value_counts().iloc[:10].plot(kind='bar', color='darkgreen')
+    plt.title(f'Frequency of {col_name}')
+plt.tight_layout()
+plt.savefig('frequencies.png')
+plt.show()
+
+if 'Date' in df.columns:
+    time_col = 'Date'
+elif 'time' in df.columns:
+    time_col = 'time'
+else:
+    time_col = None
+
+if time_col:
+    df_sorted = df.sort_values(by=time_col)
+    plt.figure(figsize=(12, 6))
+    plt.plot(df_sorted[time_col], df_sorted['Total_Energy_Consumption_kWh'], label='Total')
+    plt.plot(df_sorted[time_col], df_sorted['Renewable_Energy_Consumption_kWh'], label='Renewable')
+    plt.plot(df_sorted[time_col], df_sorted['NonRenewable_Energy_Consumption_kWh'], label='Non-Renewable')
+    plt.title('Energies Over Time')
+    plt.legend()
+    plt.savefig('energies_time.png')
+    plt.show()
+
+if 'temperature' in df.columns and 'Carbon_Emission_tCO2e' in df.columns:
+    plt.figure(figsize=(6, 4))
+    sns.scatterplot(data=df, x='temperature', y='Carbon_Emission_tCO2e', alpha=0.5, color='red')
+    plt.title('Emissions vs Temperature')
+    plt.savefig('emissions_temp.png')
+    plt.show()
+
+if time_col and 'Carbon_Emission_tCO2e' in df.columns:
+    plt.figure(figsize=(12, 5))
+    plt.scatter(df_sorted[time_col], df_sorted['Carbon_Emission_tCO2e'], alpha=0.3, color='purple')
+    plt.title('Emissions vs Time')
+    plt.savefig('emissions_time.png')
+    plt.show()
+
+emission_sources = [col for col in df.columns if 'Emission' in col and col != 'Carbon_Emission_tCO2e']
+if len(emission_sources) >= 2:
+    plt.figure(figsize=(8, 5))
+    sns.scatterplot(data=df, x=emission_sources[0], y=emission_sources[1], alpha=0.6)
+    plt.title(f'{emission_sources[0]} vs {emission_sources[1]}')
+    plt.savefig('sources_compare.png')
+    plt.show()
+
+numeric_df = df.select_dtypes(include=[np.number])
+plt.figure(figsize=(10, 8))
+sns.heatmap(numeric_df.corr(), annot=True, cmap='coolwarm', fmt='.2f')
+plt.title('Correlation Heatmap')
+plt.savefig('correlation.png')
+plt.show()
+
+if 'Industry_Sectors' in df.columns and 'Carbon_Emission_tCO2e' in df.columns:
+    plt.figure(figsize=(12, 6))
+    sns.boxplot(data=df, x='Industry_Sectors', y='Carbon_Emission_tCO2e')
+    plt.xticks(rotation=45)
+    plt.title('Carbon Emissions by Industry Sectors')
+    plt.tight_layout()
+    plt.savefig('industry_box.png')
+    plt.show()
+
+selected_features = [col for col in target_cols if col in df.columns][:3] + ['Carbon_Emission_tCO2e']
+sns.pairplot(df[selected_features])
+plt.savefig('pairplot.png')
+plt.show()
+
+if 'region' in df.columns and 'Carbon_Emission_tCO2e' in df.columns:
+    region_analysis = df.groupby('region')['Carbon_Emission_tCO2e'].mean().sort_values(ascending=False)
+    print(region_analysis)
+
+if time_col and 'Carbon_Emission_tCO2e' in df.columns:
+    df.set_index(time_col, inplace=True)
+    df_resampled = df['Carbon_Emission_tCO2e'].resample('D').mean().ffill()
+    
+    plt.figure(figsize=(12, 4))
+    plt.plot(df_resampled)
+    plt.title('Emissions Over Time (Daily Average)')
+    plt.savefig('ts_emissions.png')
+    plt.show()
+    
+    if 'temperature' in df.columns:
+        temp_resampled = df['temperature'].resample('D').mean().ffill()
+        plt.figure(figsize=(12, 4))
+        plt.plot(temp_resampled, color='orange')
+        plt.title('Temperature Trend Over Time')
+        plt.savefig('ts_temp.png')
+        plt.show()
+
+    decomposition = seasonal_decompose(df_resampled, model='additive', period=7)
+    fig = decomposition.plot()
+    fig.set_size_inches(10, 8)
+    plt.savefig('decomposition.png')
+    plt.show()
+
+    rolling_mean = df_resampled.rolling(window=7).mean()
+    rolling_var = df_resampled.rolling(window=7).var()
+
+    plt.figure(figsize=(12, 5))
+    plt.plot(df_resampled, label='Original', alpha=0.5)
+    plt.plot(rolling_mean, label='7-Day Moving Average', color='red')
+    plt.title('Rolling Mean')
+    plt.legend()
+    plt.savefig('rolling_mean.png')
+    plt.show()
+
+    plt.figure(figsize=(12, 4))
+    plt.plot(rolling_var, label='7-Day Rolling Variance', color='black')
+    plt.title('Rolling Variance')
+    plt.legend()
+    plt.savefig('rolling_variance.png')
+    plt.show()
